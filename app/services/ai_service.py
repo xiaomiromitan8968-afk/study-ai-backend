@@ -5,17 +5,19 @@ Asosiy g'oya: foydalanuvchining savolini, uning shaxsiy qiziqishlari
 (masalan futbol, kino, o'yinlar) orqali tushuntirib berish — bu loyihaning
 asosiy "wow" qiymati.
 
-MUHIM: bu yerda Google Gemini API (gemini-2.0-flash modeli) ishlatiladi —
-Anthropic API'ga qaraganda ancha arzon va bepul tarifda kunlik limit beradi.
-API kalitini https://aistudio.google.com/apikey dan olish mumkin.
+MUHIM: bu yerda Groq API ishlatiladi — to'liq bepul, kredit karta talab
+qilmaydi va juda tezkor (LPU chip asosida). API kalitini
+https://console.groq.com dan olish mumkin.
 """
 import os
-from google import genai
-from google.genai import types
+from groq import AsyncGroq
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = AsyncGroq(api_key=os.getenv("GROQ_API_KEY"))
 
-GEMINI_MODEL = "gemini-2.0-flash"
+# Matn uchun model (tezkor va sifatli)
+GROQ_TEXT_MODEL = "llama-3.3-70b-versatile"
+# Rasm (vision) uchun model — Llama 4 Scout, rasm + matnni birga qabul qiladi
+GROQ_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
 SYSTEM_PROMPT_TEMPLATE = """Sen — talaba va o'quvchilarga yordam beruvchi do'stona AI o'qituvchisan.
 Vazifang: foydalanuvchi tushunmagan mavzuni, uning SHAXSIY QIZIQISHLARI orqali misol keltirib tushuntirish.
@@ -45,25 +47,29 @@ async def generate_explanation(
     system_prompt = SYSTEM_PROMPT_TEMPLATE.format(interests=interests_str)
 
     subject_line = f"Fan: {subject}\n" if subject else ""
+    user_text = f"{subject_line}Savol: {question_text}"
 
-    parts: list = []
     if image_base64:
-        import base64 as b64
-        parts.append(
-            types.Part.from_bytes(
-                data=b64.b64decode(image_base64),
-                mime_type="image/jpeg",
-            )
-        )
-    parts.append(f"{subject_line}Savol: {question_text}")
+        # Rasm bo'lsa — vision modeliga, OpenAI-uslubidagi image_url formatida yuboriladi
+        user_content = [
+            {"type": "text", "text": user_text},
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"},
+            },
+        ]
+        model = GROQ_VISION_MODEL
+    else:
+        user_content = user_text
+        model = GROQ_TEXT_MODEL
 
-    response = await client.aio.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=parts,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            max_output_tokens=1000,
-        ),
+    response = await client.chat.completions.create(
+        model=model,
+        max_tokens=1000,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ],
     )
 
-    return response.text
+    return response.choices[0].message.content
