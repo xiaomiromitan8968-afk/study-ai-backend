@@ -62,6 +62,7 @@ class TransactionOut(BaseModel):
     id: int
     amount: Decimal
     status: str
+    receipt_image_url: str | None = None
     created_at: datetime
 
 
