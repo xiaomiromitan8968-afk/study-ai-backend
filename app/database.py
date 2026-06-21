@@ -11,6 +11,15 @@ DATABASE_URL = os.getenv(
     "postgresql+asyncpg://postgres:postgres@localhost:5432/studyai"
 )
 
+# Railway (va boshqa ko'plab hostinglar) odatda "postgresql://" yoki "postgres://"
+# formatida manzil beradi. Bizning kodimiz esa asyncpg drayverini ishlatadi,
+# shuning uchun manzilni avtomatik "postgresql+asyncpg://" ga o'giramiz —
+# shunda .env'da qaysi format kelishidan qat'iy nazar to'g'ri ishlaydi.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
+
 engine = create_async_engine(DATABASE_URL, echo=False, future=True)
 
 AsyncSessionLocal = async_sessionmaker(
