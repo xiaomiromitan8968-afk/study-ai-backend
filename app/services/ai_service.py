@@ -4,11 +4,18 @@ AI tushuntirish xizmati.
 Asosiy g'oya: foydalanuvchining savolini, uning shaxsiy qiziqishlari
 (masalan futbol, kino, o'yinlar) orqali tushuntirib berish — bu loyihaning
 asosiy "wow" qiymati.
+
+MUHIM: bu yerda Google Gemini API (gemini-2.0-flash modeli) ishlatiladi —
+Anthropic API'ga qaraganda ancha arzon va bepul tarifda kunlik limit beradi.
+API kalitini https://aistudio.google.com/apikey dan olish mumkin.
 """
 import os
-from anthropic import AsyncAnthropic
+from google import genai
+from google.genai import types
 
-client = AsyncAnthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+GEMINI_MODEL = "gemini-2.0-flash"
 
 SYSTEM_PROMPT_TEMPLATE = """Sen — talaba va o'quvchilarga yordam beruvchi do'stona AI o'qituvchisan.
 Vazifang: foydalanuvchi tushunmagan mavzuni, uning SHAXSIY QIZIQISHLARI orqali misol keltirib tushuntirish.
@@ -38,29 +45,25 @@ async def generate_explanation(
     system_prompt = SYSTEM_PROMPT_TEMPLATE.format(interests=interests_str)
 
     subject_line = f"Fan: {subject}\n" if subject else ""
-    user_content: list[dict] = []
 
+    parts: list = []
     if image_base64:
-        user_content.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/jpeg",
-                "data": image_base64,
-            },
-        })
+        import base64 as b64
+        parts.append(
+            types.Part.from_bytes(
+                data=b64.b64decode(image_base64),
+                mime_type="image/jpeg",
+            )
+        )
+    parts.append(f"{subject_line}Savol: {question_text}")
 
-    user_content.append({
-        "type": "text",
-        "text": f"{subject_line}Savol: {question_text}",
-    })
-
-    response = await client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=1000,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_content}],
+    response = await client.aio.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=parts,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            max_output_tokens=1000,
+        ),
     )
 
-    # Javobdagi barcha matn bloklarini birlashtiramiz
-    return "".join(block.text for block in response.content if block.type == "text")
+    return response.text
