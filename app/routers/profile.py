@@ -58,9 +58,20 @@ async def get_my_profile(
 
     await db.commit()
 
-    profile = UserProfile.model_validate(user)
-    profile.interests = interests
-    return profile
+    # MUHIM: model_validate(user) o'rniga qo'lda yasaymiz — chunki User modelidagi
+    # "interests" relationship maydoniga avtomatik kirish (lazy-load) async
+    # kontekstda xato beradi (MissingGreenlet). Shu sababli faqat User'ning oddiy
+    # ustunlarini qo'lda o'qib, "interests"ni alohida so'ralgan ro'yxat bilan to'ldiramiz.
+    return UserProfile(
+        telegram_id=user.telegram_id,
+        full_name=user.full_name,
+        username=user.username,
+        language=user.language,
+        avatar_url=user.avatar_url,
+        balance=user.balance,
+        free_questions_today=user.free_questions_today,
+        interests=interests,
+    )
 
 
 @router.put("/interests", response_model=UserProfile)
@@ -87,9 +98,16 @@ async def update_interests(
 
     await db.commit()
 
-    profile = UserProfile.model_validate(user)
-    profile.interests = body.interests
-    return profile
+    return UserProfile(
+        telegram_id=user.telegram_id,
+        full_name=user.full_name,
+        username=user.username,
+        language=user.language,
+        avatar_url=user.avatar_url,
+        balance=user.balance,
+        free_questions_today=user.free_questions_today,
+        interests=body.interests,
+    )
 
 
 @router.put("/language", response_model=UserProfile)
@@ -106,6 +124,15 @@ async def update_language(
     interests_result = await db.execute(
         select(Interest.interest_name).where(Interest.user_id == user.telegram_id)
     )
-    profile = UserProfile.model_validate(user)
-    profile.interests = [row[0] for row in interests_result.all()]
-    return profile
+    interests = [row[0] for row in interests_result.all()]
+
+    return UserProfile(
+        telegram_id=user.telegram_id,
+        full_name=user.full_name,
+        username=user.username,
+        language=user.language,
+        avatar_url=user.avatar_url,
+        balance=user.balance,
+        free_questions_today=user.free_questions_today,
+        interests=interests,
+    )
