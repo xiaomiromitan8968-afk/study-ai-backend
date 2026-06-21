@@ -3,8 +3,6 @@ Savol berish: matn, rasm yoki ovoz orqali. AI orqali foydalanuvchi
 qiziqishlariga moslashtirilgan javob qaytaradi, balansdan/bepul limitdan yechadi.
 """
 import base64
-import uuid
-import os
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,8 +17,6 @@ from app.services.ai_service import generate_explanation
 from app.routers.profile import get_or_create_user
 
 router = APIRouter(prefix="/api/questions", tags=["questions"])
-
-STORAGE_DIR = os.getenv("STORAGE_DIR", "storage")
 
 
 @router.post("/ask", response_model=AskQuestionResponse)
@@ -55,11 +51,10 @@ async def ask_question(
         contents = await image.read()
         image_base64 = base64.b64encode(contents).decode()
 
-        filename = f"{uuid.uuid4()}.jpg"
-        filepath = os.path.join(STORAGE_DIR, "images", filename)
-        with open(filepath, "wb") as f:
-            f.write(contents)
-        image_url = f"/storage/images/{filename}"
+        # MUHIM: rasm diskka emas, bazaga (data URL ko'rinishida) saqlanadi —
+        # Railway kabi platformalarda disk vaqtinchalik bo'lgani uchun.
+        content_type = image.content_type or "image/jpeg"
+        image_url = f"data:{content_type};base64,{image_base64}"
 
     answer = await generate_explanation(
         question_text=question_text or "Rasmdagi masalani tushuntir",
