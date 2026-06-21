@@ -4,10 +4,10 @@ Balansni to'ldirish oqimi:
 2. Foydalanuvchi chek rasmini yuklaydi -> tranzaksiyaga biriktiriladi
 3. Admin panel orqali tasdiqlanadi/rad etiladi (alohida admin routerida)
 """
+import base64
 import os
-import uuid
 
-from fastapi import APIRouter, Depends, UploadFile, File, Form
+from fastapi import APIRouter, Depends, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -19,11 +19,23 @@ from app.routers.profile import get_or_create_user
 
 router = APIRouter(prefix="/api/topup", tags=["topup"])
 
-STORAGE_DIR = os.getenv("STORAGE_DIR", "storage")
-
 # Bank kartasi raqami - .env orqali sozlanadi, kodga yozilmaydi (xavfsizlik va moslashuvchanlik uchun)
 PAYMENT_CARD_NUMBER = os.getenv("PAYMENT_CARD_NUMBER", "8600 0000 0000 0000")
 PAYMENT_CARD_OWNER = os.getenv("PAYMENT_CARD_OWNER", "F.I.SH")
+
+# Chek rasmi uchun maksimal hajm (5 MB) — bazani shishirib yubormaslik uchun
+MAX_RECEIPT_SIZE_BYTES = 5 * 1024 * 1024
+
+
+def _build_transaction_out(t: Transaction) -> TransactionOut:
+    """Transaction obyektidan TransactionOut yasaydi (relationship maydonlariga tegmasdan)."""
+    return TransactionOut(
+        id=t.id,
+        amount=t.amount,
+        status=t.status,
+        receipt_image_url=t.receipt_image_url,
+        created_at=t.created_at,
+    )
 
 
 @router.post("/create", response_model=CreateTopUpResponse)
@@ -68,6 +80,10 @@ async def upload_receipt(
     """
     Foydalanuvchi to'lov chekini yuklaydi. Bu tranzaksiya admin
     panelida "tasdiqlash kutilmoqda" ro'yxatida ko'rinadi.
+
+    MUHIM: rasm diskka emas, balki bazaning o'ziga (base64 ko'rinishida)
+    saqlanadi. Sabab: Railway kabi platformalarda disk vaqtinchalik —
+    har qayta deploy bo'lganda fayllar o'chib ketadi, lekin baza saqlanib qoladi.
     """
     user = await get_or_create_user(db, tg_user)
 
@@ -80,19 +96,21 @@ async def upload_receipt(
     transaction = result.scalar_one()
 
     contents = await receipt.read()
-    filename = f"{uuid.uuid4()}.jpg"
-    filepath = os.path.join(STORAGE_DIR, "receipts", filename)
-    with open(filepath, "wb") as f:
-        f.write(contents)
+    if len(contents) > MAX_RECEIPT_SIZE_BYTES:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=413, detail="Rasm hajmi juda katta (5 MB dan kichik bo'lishi kerak)")
 
-    transaction.receipt_image_url = f"/storage/receipts/{filename}"
+    content_type = receipt.content_type or "image/jpeg"
+    base64_data = base64.b64encode(contents).decode("utf-8")
+    transaction.receipt_image_url = f"data:{content_type};base64,{base64_data}"
+
     await db.commit()
     await db.refresh(transaction)
 
     # TODO: bu yerda admin botiga/panelga "yangi chek keldi" deb bildirishnoma yuborish kerak
     # (masalan Telegram bot orqali admin guruhiga xabar, yoki websocket orqali admin panelga signal)
 
-    return TransactionOut.model_validate(transaction)
+    return _build_transaction_out(transaction)
 
 
 @router.get("/history", response_model=list[TransactionOut])
@@ -108,4 +126,4 @@ async def get_my_transactions(
         .where(Transaction.user_id == user.telegram_id)
         .order_by(Transaction.created_at.desc())
     )
-    return [TransactionOut.model_validate(t) for t in result.scalars().all()]
+    return [_build_transaction_out(t) for t in result.scalars().all()]
